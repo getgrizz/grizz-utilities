@@ -12,9 +12,8 @@
 
 salesforce:
   domain_field: Website
-  # Salesforce Text fields hold 255 characters (text_max_length). A tag list too long
-  # for a Text field is replaced by the top-tags version. Long Text fields are exempt;
-  # list any you map here.
+  # Long Text fields you map. company_tags (the full tag list) can be longer than a
+  # 255-character Text field, so map it to one of these; the CLI warns otherwise.
   long_text_fields: [Grizz_Company_Tags_Full__c, Grizz_Company_Description__c, Grizz_Other_Tech_Signals__c]
 
   field_mapping:

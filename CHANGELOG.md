@@ -15,9 +15,10 @@ This project uses [Semantic Versioning](https://semver.org/).
   ", +N more" when some are left out (`company_tags_short`). The new
   `Grizz_Company_Tags_Full__c` ("Grizz Company Tags (Full)") holds the full list. Re-run
   `python run.py setup --crm salesforce` to create it, then map both as in
-  `config.example.yaml`. An existing `config.yaml` keeps working: a tag list too long for a
-  255-character field is replaced by the top tags. To filter on a tag in Salesforce, use
-  Grizz Company Tags (Full). HubSpot and Attio keep one tags field with the full list.
+  `config.example.yaml`. Each field always carries the same value, as mapped. A run warns
+  when `company_tags` is mapped to a 255-character Text field, because an account whose tags
+  are longer would fail to update. To filter on a tag in Salesforce, use Grizz Company Tags
+  (Full). HubSpot and Attio keep one tags field with the full list.
 - **lookup: `match_via` value `fuzzy` is now `company_name`** (matched on company
   name and location). Enrichment failures report a plain retry message.
 - **Clearer result labels.** Accounts without a usable company record are reported as
