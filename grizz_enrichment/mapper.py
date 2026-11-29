@@ -30,8 +30,10 @@ def tag_mapping_warning(crm: str, crm_config: dict) -> str | None:
     field = (crm_config.get("field_mapping") or {}).get("company_tags")
     if not field or field in set(crm_config.get("long_text_fields") or []):
         return None
-    return (f"company_tags (the full tag list) is mapped to {field}. A Salesforce Text field holds "
-            f"255 characters, and an account whose tags are longer will fail to update. Map "
-            f"company_tags to a Long Text field (setup creates Grizz_Company_Tags_Full__c) and "
-            f"list it under long_text_fields, and map company_tags_short (the top tags, at most 255 "
-            f"characters) to {field}. See config.example.yaml.")
+    return (f"company_tags (the full tag list) is mapped to {field}, which isn't listed under "
+            f"long_text_fields. If {field} is a Long Text field, add it to long_text_fields. "
+            f"Otherwise: a Salesforce Text field holds 255 characters, and an account whose tags "
+            f"are longer will fail to update. Map company_tags to a Long Text field (setup creates "
+            f"Grizz_Company_Tags_Full__c), list it under long_text_fields, and map "
+            f"company_tags_short (the top tags, at most 255 characters) to the Text field. "
+            f"See config.example.yaml.")
