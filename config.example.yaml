@@ -12,6 +12,10 @@
 
 salesforce:
   domain_field: Website
+  # Salesforce Text fields hold 255 characters (text_max_length). A tag list too long
+  # for a Text field is replaced by the top-tags version. Long Text fields are exempt;
+  # list any you map here.
+  long_text_fields: [Grizz_Company_Tags_Full__c, Grizz_Company_Description__c, Grizz_Other_Tech_Signals__c]
 
   field_mapping:
 
@@ -40,8 +44,11 @@ salesforce:
     grizz_activity:  Grizz_Activity__c
 
     # ── Behavioral Tags ────────────────────────────────────────────────────────
-    # Comma-separated (e.g. "multi-trade, self-performing"). `setup` creates it.
-    company_tags:    Grizz_Company_Tags__c
+    # Comma-separated (e.g. "multi-trade, self-performing"). `setup` creates both.
+    # Text fields hold 255 characters, so Grizz_Company_Tags__c gets the top tags
+    # (ending ", +N more" when some are left out) and the Long Text field the full list.
+    company_tags_short: Grizz_Company_Tags__c
+    company_tags:    Grizz_Company_Tags_Full__c
 
     # ── ERP Intelligence ───────────────────────────────────────────────────────
     erp_tech_stack:    Grizz_ERP__c
