@@ -93,7 +93,7 @@ GRIZZ_FIELDS = [
     # Comma-separated list (e.g. "multi-trade, self-performing"), so Text rather
     # than a picklist — the tag set grows upstream and a fixed value set would
     # need re-provisioning every time it does.
-    # Text(255) holds the top tags in priority order (company_tags_short), ending
+    # Text(255) holds the highest-priority tags, listed A-Z (company_tags_short), ending
     # ", +N more" when some are left out; the full list goes in the Long Text field below.
     {
         "FullName": "Account.Grizz_Company_Tags__c",
