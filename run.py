@@ -1870,6 +1870,22 @@ def _run_enrich(api_key: str, gids: list[str], enrich_email: bool, enrich_phone:
 _DEFAULT_GID_FIELD = {"hubspot": "grizz_gid", "salesforce": "Grizz_GID__c"}
 
 
+def _parent_account(gid: str | None, merged_gid: str | None,
+                    acct_by_gid: dict[str, str], ambiguous: set[str]) -> str | None:
+    """The CRM account to link a contact to: the one carrying the company's Grizz id,
+    else (the company was merged into another and the CRM account still carries the
+    old id) the one carrying the merged-away id. An id on several accounts links
+    nothing, and is never stepped past to the older id: the contact is reported."""
+    for g in (gid, merged_gid):
+        if not g:
+            continue
+        if g in ambiguous:
+            return None
+        if g in acct_by_gid:
+            return acct_by_gid[g]
+    return None
+
+
 def _plan_rows_by_gid(rows: list[dict], gids: list[str]) -> dict[str, dict]:
     """Pair write-plan rows to inputs by the echoed `input_gid_person`, never by
     position.  A gid the plan doesn't echo exactly once is left out, and the
@@ -1956,16 +1972,22 @@ def run_native_people_sync(crm: str, contacts_path: Path, config_path: Path,
     no_match = [g for g in gids if g in first and not first[g].get("matched")]
     live = [g for g in gids if g in first and first[g].get("matched")]
     parent_gid = {g: (first[g].get("parent") or {}).get("gid_company") for g in live}
+    # A merged company: the CRM account keeps the old Grizz id until its own
+    # company refresh re-stamps it, so the old id is the fallback lookup.
+    merged_gid = {g: (first[g].get("parent") or {}).get("merged_gid_company") for g in live}
 
     # ── resolve CRM accounts ─────────────────────────────────────────────────
     explicit = {g: (by_gid[g].get("crm_company_record_id") or "").strip() for g in live}
-    want = sorted({pg for g, pg in parent_gid.items() if pg and not explicit[g]})
+    want = sorted({pg for g in live if not explicit[g]
+                   for pg in (parent_gid[g], merged_gid[g]) if pg})
     try:
         acct_by_gid = adapter.account_ids_by_gid(want, gid_field) if want else {}
     except Exception as e:
         console.print(f"[red]Could not look up parent accounts by {gid_field}: {e}[/red]")
         raise typer.Exit(1)
-    account = {g: explicit[g] or acct_by_gid.get(parent_gid.get(g) or "") or None for g in live}
+    ambiguous = getattr(adapter, "ambiguous_gids", set())
+    account = {g: explicit[g] or _parent_account(parent_gid.get(g), merged_gid.get(g),
+                                                 acct_by_gid, ambiguous) for g in live}
 
     # ── pass 2: match against each account's existing contacts ───────────────
     # A contact whose company isn't in the CRM yet is skipped, never created
@@ -2074,6 +2096,10 @@ def run_native_people_sync(crm: str, contacts_path: Path, config_path: Path,
         console.print(f"  [yellow]{len(no_parent)} contact(s) skipped: their company isn't in "
                       f"{crm} yet (or has no {gid_field}). Sync the companies first "
                       f"(`run.py audience` or `write`), then re-run.[/yellow]")
+    if ambiguous:
+        console.print(f"  [yellow]{len(ambiguous)} {gid_field} value(s) are on more than one "
+                      f"{crm} company, so their contacts were not linked. Merge those "
+                      f"duplicate companies in {crm}, then re-run.[/yellow]")
     for g, cm in review[:10]:
         console.print(f"    [dim]{g} → existing {cm['record_id']} "
                       f"(conf {cm.get('confidence', 0):.2f}) — NOT written[/dim]")

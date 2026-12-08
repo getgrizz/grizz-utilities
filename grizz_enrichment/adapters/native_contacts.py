@@ -96,6 +96,7 @@ class HubSpotContactAdapter:
             if g:
                 found.setdefault(g, []).append(r["id"])
         # A gid on two companies is ambiguous: link neither (the caller reports it).
+        self.ambiguous_gids = {g for g, ids in found.items() if len(ids) > 1}
         return {g: ids[0] for g, ids in found.items() if len(ids) == 1}
 
     def contacts_for_account(self, account_id: str, fields: list[str]) -> list[dict]:
@@ -222,6 +223,7 @@ class SalesforceContactAdapter:
             for r in res.get("records", []):
                 if r.get(gid_field):
                     found.setdefault(r[gid_field], []).append(r["Id"])
+        self.ambiguous_gids = {g for g, ids in found.items() if len(ids) > 1}
         return {g: ids[0] for g, ids in found.items() if len(ids) == 1}
 
     def contacts_for_account(self, account_id: str, fields: list[str]) -> list[dict]:
