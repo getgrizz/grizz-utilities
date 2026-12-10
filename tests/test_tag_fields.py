@@ -32,5 +32,22 @@ class TagFieldTests(unittest.TestCase):
         self.assertIsNone(tag_mapping_warning("hubspot", {"field_mapping": {"company_tags": "grizz_tags"}}))
 
 
+
+class WriteEmptyTests(unittest.TestCase):
+    def test_listed_fields_written_empty_others_dropped(self):
+        m = {"company_tags": "Tags__c", "company_name": "Name__c", "naics": "Naics__c"}
+        self.assertEqual(apply_mapping({"company_name": "C", "naics": ""}, m, write_empty=["company_tags"]),
+                         {"Tags__c": "", "Name__c": "C"})
+
+    def test_defaults_per_crm(self):
+        from grizz_enrichment.mapper import write_empty_fields
+        self.assertEqual(write_empty_fields("hubspot", {}), ("company_tags", "company_tags_short"))
+        self.assertEqual(write_empty_fields("attio", {}), ())
+        self.assertEqual(write_empty_fields("salesforce", {"write_empty": []}), ())
+
+    def test_default_unchanged(self):
+        self.assertEqual(apply_mapping({"company_tags": ""}, {"company_tags": "Tags__c"}), {})
+
+
 if __name__ == "__main__":
     unittest.main()

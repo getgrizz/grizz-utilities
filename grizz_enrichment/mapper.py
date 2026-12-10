@@ -1,22 +1,41 @@
 """Apply Grizz field mappings to produce CRM update payloads."""
 
 
-def apply_mapping(grizz_data: dict, field_mapping: dict) -> dict:
+# Written even when empty unless config.yaml sets `write_empty` (an empty list opts out): tags
+# Grizz no longer reports for a company are cleared from the CRM instead of lingering. The default
+# applies to CRMs where an empty value is known to clear a field; others opt in via config.
+DEFAULT_WRITE_EMPTY = ("company_tags", "company_tags_short")
+_DEFAULT_WRITE_EMPTY_CRMS = ("salesforce", "hubspot")
+
+
+def write_empty_fields(crm: str, crm_config: dict) -> tuple:
+    """The Grizz fields to write even when empty, from config.yaml `write_empty`."""
+    if "write_empty" in (crm_config or {}):
+        return tuple(crm_config.get("write_empty") or ())
+    return DEFAULT_WRITE_EMPTY if crm in _DEFAULT_WRITE_EMPTY_CRMS else ()
+
+
+def apply_mapping(grizz_data: dict, field_mapping: dict, write_empty=()) -> dict:
     """Map Grizz result fields to CRM field names.
 
     Args:
         grizz_data:    The results dict returned by the Grizz API.
         field_mapping: Dict of {grizz_field: crm_field} from config.yaml.
+        write_empty:   Grizz fields (config.yaml `write_empty`) written as "" when Grizz has no
+                       value, so the CRM clears a value Grizz no longer reports.
 
     Returns:
-        Dict of {crm_field: value} containing only fields that are present
-        and non-None in grizz_data.
+        Dict of {crm_field: value} containing the fields present and non-empty in
+        grizz_data, plus every mapped `write_empty` field.
     """
+    always = set(write_empty or ())
     updates = {}
     for grizz_field, crm_field in field_mapping.items():
         value = grizz_data.get(grizz_field)
         if value is not None and value != "":
             updates[crm_field] = value
+        elif grizz_field in always:
+            updates[crm_field] = ""
     return updates
 
 

@@ -16,6 +16,10 @@ salesforce:
   # 255-character Text field, so map it to one of these; the CLI warns otherwise.
   long_text_fields: [Grizz_Company_Tags_Full__c, Grizz_Company_Description__c, Grizz_Other_Tech_Signals__c]
 
+  # Written even when Grizz has no value, so the CRM clears a value Grizz no longer reports.
+  # Default for Salesforce and HubSpot when the key is missing; `write_empty: []` turns it off.
+  write_empty: [company_tags, company_tags_short]
+
   field_mapping:
 
     # ── Company Identity ───────────────────────────────────────────────────────
@@ -74,6 +78,10 @@ salesforce:
 
 hubspot:
   domain_field: domain
+
+  # Written even when Grizz has no value, so the CRM clears a value Grizz no longer reports.
+  # Default for Salesforce and HubSpot when the key is missing; `write_empty: []` turns it off.
+  write_empty: [company_tags, company_tags_short]
 
   field_mapping:
 
@@ -144,6 +152,10 @@ attio:
     grizz_employee_count: number
     grizz_year_founded:   number
     # grizz_phone: phone-number   # already phone-number by default
+
+  # Optional: fields written even when Grizz has no value, so the CRM clears a value Grizz
+  # no longer reports. Off by default for Attio.
+  # write_empty: [company_tags, company_tags_short]
 
   field_mapping:
 

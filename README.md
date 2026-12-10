@@ -308,6 +308,8 @@ These Grizz fields are available for mapping in `config.yaml`:
 | `revenue_range` | Revenue range, e.g. `"$1M-$10M"` |
 | `naics_code` | NAICS industry code (e.g. `236115`) |
 | `grizz_activity` | Grizz construction activity classification |
+| `company_tags` | The company's Grizz tags, comma-separated. Written even when empty, so tags Grizz no longer reports are cleared (config `write_empty`) |
+| `company_tags_short` | The top tags, at most 255 characters, ending "+N more" when there are more; for 255-character CRM fields. Written even when empty, like `company_tags` |
 | `grizz_construction` | `true` if Grizz has confirmed this is a construction company |
 | `erp_tech_stack` | ERP software detected in use (e.g. `"Viewpoint Vista"`); `null` if none detected |
 | `erp_match_type` | How the ERP signal was identified |

@@ -34,7 +34,7 @@ from grizz_enrichment.adapters import ADAPTERS, CONTACT_ADAPTERS
 from grizz_enrichment.adapters.attio import AttioAdapter, AttioContactAdapter
 from grizz_enrichment.audience_client import fetch_audience, submit as submit_audience
 from grizz_enrichment.domain_utils import clean_domain
-from grizz_enrichment.mapper import apply_mapping, tag_mapping_warning
+from grizz_enrichment.mapper import apply_mapping, tag_mapping_warning, write_empty_fields
 from grizz_enrichment.setup_salesforce import run_setup as run_setup_salesforce
 from grizz_enrichment.setup_hubspot import run_setup as run_setup_hubspot
 from grizz_enrichment.setup_attio import run_setup as run_setup_attio
@@ -174,6 +174,7 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
 
     domain_field: str = crm_config["domain_field"]
     field_mapping: dict = crm_config["field_mapping"]
+    write_empty = write_empty_fields(crm, crm_config)
     if (tag_warning := tag_mapping_warning(crm, crm_config)):
         console.print(f"[yellow]Warning: {tag_warning}[/yellow]")
 
@@ -337,7 +338,7 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
         # Stamped only when the record is actually written, and only if
         # config.yaml maps `last_sync` — see _grizz_data.
         try:
-            updates = apply_mapping({**grizz_data, "last_sync": sync_ts}, field_mapping)
+            updates = apply_mapping({**grizz_data, "last_sync": sync_ts}, field_mapping, write_empty=write_empty)
         except Exception as e:
             guard.halt("the field mapping failed (check config.yaml)")
             return (aid, "write_failed", f"mapping: {e}",
@@ -985,6 +986,7 @@ def run_write(
         console.print(f"[red]No '{crm}' section found in {config_path}.[/red]")
         raise typer.Exit(1)
     field_mapping: dict = crm_config["field_mapping"]
+    write_empty = write_empty_fields(crm, crm_config)
     if (tag_warning := tag_mapping_warning(crm, crm_config)):
         console.print(f"[yellow]Warning: {tag_warning}[/yellow]")
 
@@ -1085,7 +1087,7 @@ def run_write(
         if not company:
             unresolved.append(r)
             continue
-        mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping)
+        mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping, write_empty=write_empty)
         if not mapped:
             unresolved.append(r)
             continue
@@ -1183,6 +1185,7 @@ def run_audience(
         raise typer.Exit(1)
 
     field_mapping: dict = crm_config["field_mapping"]
+    write_empty = write_empty_fields(crm, crm_config)
     if (tag_warning := tag_mapping_warning(crm, crm_config)):
         console.print(f"[yellow]Warning: {tag_warning}[/yellow]")
 
@@ -1313,7 +1316,7 @@ def run_audience(
         # Build all update records first
         records_to_update = []
         for company, account_id in matched:
-            mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping)
+            mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping, write_empty=write_empty)
             if not mapped:
                 continue
             records_to_update.append({"Id": account_id, **mapped})
@@ -1357,7 +1360,7 @@ def run_audience(
             # Build all records first
             records_to_create = []
             for company in unmatched:
-                mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping)
+                mapped = apply_mapping(_grizz_data(company, sync_ts), field_mapping, write_empty=write_empty)
                 if crm == "salesforce":
                     if company.get("company_name"):
                         mapped.setdefault("Name", company["company_name"])
