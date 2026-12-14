@@ -912,7 +912,7 @@ def run_lookup(input_path: Path, out: Path | None, companies_out: Path | None) -
         console.print("[dim]Tip: pass --out / --companies to persist the results.[/dim]")
 
 
-def _companies_from_gids(api_key: str, gids: list[str]) -> list[dict]:
+def _companies_from_gids(api_key: str, gids: list[str], for_crm: bool = True) -> list[dict]:
     """Resolve gid_company values to Grizz company dicts via the read-only,
     no-credit lookup-batch endpoint, normalized to the audience-result shape
     that the downstream sync expects (hq_phone/hq_email -> phone/email)."""
@@ -931,13 +931,17 @@ def _companies_from_gids(api_key: str, gids: list[str]) -> list[dict]:
         c["phone"] = c.pop("hq_phone", "") or ""
         c["email"] = c.pop("hq_email", "") or ""
         companies.append(c)
-    if unmatched:
+    if unmatched and for_crm:
         console.print(f"  [yellow]{unmatched} compan(ies) have thin data on the platform — skipped. "
                       f"If an account's CRM domain isn't the company's current website, update it and "
                       f"re-run `run.py enrich` on a CSV of just those accounts to re-compile them.[/yellow]")
+    elif unmatched:
+        console.print(f"  [yellow]{unmatched} compan(ies) have thin data on the platform and were left "
+                      f"out of the CSV.[/yellow]")
     if outside:
-        console.print(f"  [magenta]{outside} compan(ies) aren't included in your current plan — skipped "
-                      f"(nothing written). Contact Grizz to expand your plan.[/magenta]")
+        what = "skipped (nothing written)" if for_crm else "left out of the CSV"
+        console.print(f"  [magenta]{outside} compan(ies) aren't included in your current plan — {what}. "
+                      f"Contact Grizz to expand your plan.[/magenta]")
     return companies
 
 
@@ -1146,6 +1150,55 @@ def run_write(
         raise typer.Exit(1)
 
 
+def _resolve_companies(
+    grizz_api_key: str,
+    audience_id: str | None,
+    prompt: str | None,
+    gids: list[str] | None,
+    for_crm: bool = True,
+) -> tuple[list[dict], str]:
+    """The company list for `audience` and `export`: explicit gids, an existing
+    audience, or a new audience built from a prompt.  Returns (companies, csv label)."""
+    if gids:
+        console.print(f"Resolving {len(gids)} companies from Grizz...", end=" ")
+        try:
+            companies = _companies_from_gids(grizz_api_key, gids, for_crm=for_crm)
+        except Exception as e:
+            console.print(f"\n[red]Error resolving companies: {e}[/red]")
+            raise typer.Exit(1)
+        console.print(f"[green]{len(companies)} resolved.[/green]")
+        csv_label = "gid-selection"
+    else:
+        # Submit prompt if no audience_id given
+        if not audience_id:
+            if not prompt:
+                console.print("[red]Provide --audience-id, --prompt, or --gids.[/red]")
+                raise typer.Exit(1)
+            console.print(f"Submitting audience request...", end=" ")
+            try:
+                audience_id = submit_audience(grizz_api_key, prompt)
+            except Exception as e:
+                console.print(f"\n[red]Failed to submit audience: {e}[/red]")
+                raise typer.Exit(1)
+            console.print(f"[green]submitted.[/green] ID: [bold]{audience_id}[/bold]")
+
+        console.print(f"Fetching audience [bold]{audience_id}[/bold]...", end=" ")
+        try:
+            poll_count = [0]
+
+            def on_status(s: str) -> None:
+                poll_count[0] += 1
+                console.print(f"  Polling ({poll_count[0]})... {s}", end="\r")
+
+            companies = fetch_audience(grizz_api_key, audience_id, on_status=on_status)
+            console.print(f"[green]{len(companies)} companies.[/green]")
+        except Exception as e:
+            console.print(f"\n[red]Error fetching audience: {e}[/red]")
+            raise typer.Exit(1)
+        csv_label = audience_id
+    return companies, csv_label
+
+
 def run_audience(
     crm: str,
     config_path: Path,
@@ -1199,43 +1252,7 @@ def run_audience(
         raise typer.Exit(1)
 
     # ── Resolve the company list (explicit gids, or an audience) ─────────────
-    if gids:
-        console.print(f"Resolving {len(gids)} companies from Grizz...", end=" ")
-        try:
-            companies = _companies_from_gids(grizz_api_key, gids)
-        except Exception as e:
-            console.print(f"\n[red]Error resolving companies: {e}[/red]")
-            raise typer.Exit(1)
-        console.print(f"[green]{len(companies)} resolved.[/green]")
-        csv_label = "gid-selection"
-    else:
-        # Submit prompt if no audience_id given
-        if not audience_id:
-            if not prompt:
-                console.print("[red]Provide --audience-id, --prompt, or --gids.[/red]")
-                raise typer.Exit(1)
-            console.print(f"Submitting audience request...", end=" ")
-            try:
-                audience_id = submit_audience(grizz_api_key, prompt)
-            except Exception as e:
-                console.print(f"\n[red]Failed to submit audience: {e}[/red]")
-                raise typer.Exit(1)
-            console.print(f"[green]submitted.[/green] ID: [bold]{audience_id}[/bold]")
-
-        console.print(f"Fetching audience [bold]{audience_id}[/bold]...", end=" ")
-        try:
-            poll_count = [0]
-
-            def on_status(s: str) -> None:
-                poll_count[0] += 1
-                console.print(f"  Polling ({poll_count[0]})... {s}", end="\r")
-
-            companies = fetch_audience(grizz_api_key, audience_id, on_status=on_status)
-            console.print(f"[green]{len(companies)} companies.[/green]")
-        except Exception as e:
-            console.print(f"\n[red]Error fetching audience: {e}[/red]")
-            raise typer.Exit(1)
-        csv_label = audience_id
+    companies, csv_label = _resolve_companies(grizz_api_key, audience_id, prompt, gids)
 
     if not companies:
         console.print("[yellow]No companies to sync.[/yellow]")
@@ -2618,6 +2635,47 @@ def audience(
     batch_size = max(1, min(batch_size, 200))
     run_audience(crm, config, dry_run, audience_id=audience_id, prompt=prompt,
                  batch_size=batch_size, gids=gid_list, assume_yes=yes)
+
+
+@app.command()
+def export(
+    audience_id: Optional[str] = typer.Option(None, "--audience-id", help="Existing Grizz audience ID"),
+    prompt: Optional[str] = typer.Option(None, "--prompt", help="Prompt to create a new audience"),
+    gids: Optional[Path] = typer.Option(None, "--gids", help="File of gid_company values (one per line or a CSV with a gid_company column)"),
+):
+    """Save a Grizz company list (audience, prompt, or gid list) to CSV. No CRM needed."""
+    sources = sum(bool(x) for x in (audience_id, prompt, gids))
+    if sources != 1:
+        console.print("[red]Provide exactly one of --audience-id, --prompt, or --gids.[/red]")
+        raise typer.Exit(1)
+
+    gid_list = None
+    if gids:
+        if not gids.exists():
+            console.print(f"[red]gids file not found: {gids}[/red]")
+            raise typer.Exit(1)
+        try:
+            gid_list = _read_gids(gids)
+        except ValueError as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(1)
+        if not gid_list:
+            console.print(f"[red]No gid_company values found in {gids}.[/red]")
+            raise typer.Exit(1)
+
+    grizz_api_key = os.environ.get("GRIZZ_API_KEY")
+    if not grizz_api_key:
+        console.print("[red]GRIZZ_API_KEY is not set.[/red] Add it to your [bold].env[/bold] file.")
+        raise typer.Exit(1)
+
+    companies, csv_label = _resolve_companies(grizz_api_key, audience_id, prompt, gid_list,
+                                              for_crm=False)
+    try:
+        csv_path = _save_audience_csv(csv_label, companies)
+    except Exception as e:
+        console.print(f"[red]Could not save CSV: {e}[/red]")
+        raise typer.Exit(1)
+    console.print(f"Saved {len(companies)} companies to [bold]{csv_path}[/bold]")
 
 
 @app.command()

@@ -149,6 +149,16 @@ python run.py enrich --crm hubspot --input companies.csv
 
 If the run stops early (a server error, the monthly limit, Ctrl-C), the accounts still to do are in `<input>_rerun.csv`, written as the run goes. Re-run with `--input <input>_rerun.csv`: accounts already submitted are checked on and written to the CRM, not enriched again (an account whose CRM domain changed is enriched again; one whose earlier request expired goes back in the rerun file; one whose last submit got no reply is sent again and may count a second time). A dry run writes `<input>_rerun.dry-run.csv` instead, so it never replaces a real rerun file.
 
+**Export a Grizz company list to CSV (no CRM needed):**
+
+```bash
+python run.py export --audience-id <uuid>
+python run.py export --prompt "Mid-market US roofing contractors"
+python run.py export --gids selection.csv
+```
+
+Writes `csv_out/Audience <id>.csv` (`csv_out/Audience gid-selection.csv` for `--gids`). Needs only `GRIZZ_API_KEY` in `.env`; no CRM key or `config.yaml`.
+
 **Push a Grizz company list to CRM:**
 
 ```bash
