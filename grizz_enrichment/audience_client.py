@@ -24,10 +24,18 @@ def submit(api_key: str, prompt: str) -> str:
     return resp.json()["id"]
 
 
+# An expired audience keeps its record but not its company list (same text as the API).
+AUDIENCE_EXPIRED = ("This audience has expired: audiences keep their company list for 14 days. Build it "
+                    "again with the same prompt for an up-to-date list; to look up specific companies, use "
+                    "company enrich; to keep a list, export it.")
+
+
 def poll_status(api_key: str, audience_id: str) -> str:
     """Check audience status. Returns the status string."""
     url = f"{BASE_URL}/api/v1/audiences/{audience_id}/"
     resp = requests.get(url, headers=_headers(api_key), timeout=30)
+    if resp.status_code == 404:
+        raise RuntimeError(f"Audience {audience_id} is not available.")
     resp.raise_for_status()
     return resp.json()["status"]
 
@@ -36,6 +44,8 @@ def fetch_results(api_key: str, audience_id: str) -> list[dict]:
     """Fetch the list of company dicts for a completed audience."""
     url = f"{BASE_URL}/api/v1/audiences/{audience_id}/results/"
     resp = requests.get(url, headers=_headers(api_key), timeout=60)
+    if resp.status_code == 410:   # expired since the last poll
+        raise RuntimeError(f"Audience {audience_id}: {AUDIENCE_EXPIRED}")
     resp.raise_for_status()
     return resp.json()
 
@@ -58,7 +68,7 @@ def fetch_audience(api_key: str, audience_id: str, on_status=None) -> list[dict]
     status = poll_status(api_key, audience_id)
 
     polls = 0
-    while status not in ("COMPLETE", "FAILED") and polls < MAX_POLLS:
+    while status not in ("COMPLETE", "FAILED", "EXPIRED") and polls < MAX_POLLS:
         time.sleep(POLL_INTERVAL)
         polls += 1
         status = poll_status(api_key, audience_id)
@@ -67,6 +77,9 @@ def fetch_audience(api_key: str, audience_id: str, on_status=None) -> list[dict]
 
     if status == "FAILED":
         raise RuntimeError(f"Audience {audience_id} failed.")
+
+    if status == "EXPIRED":
+        raise RuntimeError(f"Audience {audience_id}: {AUDIENCE_EXPIRED}")
 
     if status != "COMPLETE":
         raise TimeoutError(
