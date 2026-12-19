@@ -810,10 +810,10 @@ def _read_lookup_rows(path: Path) -> list[dict]:
 
 
 def run_lookup(input_path: Path, out: Path | None, companies_out: Path | None) -> None:
-    """DB-only cascade lookup over a company list — no scrape, no credits.
+    """Read-only lookup over a company list. Doesn't use your monthly API call budget.
 
     The read-only counterpart to `enrich`: it answers "which of these does Grizz
-    already know?" without creating EnrichmentRequest rows or charging anything,
+    already know?" without charging anything (it doesn't use your monthly API call budget),
     so it is the correct first pass over a large CRM backlog.  Only the misses
     are worth spending an `enrich` on afterwards.
     """
@@ -914,7 +914,7 @@ def run_lookup(input_path: Path, out: Path | None, companies_out: Path | None) -
 
 def _companies_from_gids(api_key: str, gids: list[str], for_crm: bool = True) -> list[dict]:
     """Resolve gid_company values to Grizz company dicts via the read-only,
-    no-credit lookup-batch endpoint, normalized to the audience-result shape
+    lookup-batch endpoint (free: doesn't use your monthly API call budget), normalized to the audience-result shape
     that the downstream sync expects (hq_phone/hq_email -> phone/email)."""
     companies: list[dict] = []
     unmatched = 0
@@ -1044,7 +1044,7 @@ def run_write(
 
     # ── Company payloads ────────────────────────────────────────────────────
     # `lookup --companies` keys on gid_company; without that file the payloads are
-    # re-fetched from the same read-only endpoint `lookup` used — free, no credits.
+    # re-fetched from the same read-only endpoint `lookup` used — free: doesn't use your monthly API call budget.
     payloads: dict[str, dict] = {}
 
     def index(company: dict) -> None:
@@ -1073,7 +1073,7 @@ def run_write(
         gids = sorted({str(r.get("gid_company")).strip() for r in writable
                        if r.get("gid_company")})
         console.print(f"No --companies file: resolving {len(gids)} company payload(s) "
-                      f"from Grizz (read-only, no credits)...", end=" ")
+                      f"from Grizz (read-only, free)...", end=" ")
         try:
             for company in _companies_from_gids(api_key, gids):
                 index(company)
@@ -2684,7 +2684,7 @@ def lookup(
     out: Optional[Path] = typer.Option(None, "--out", help="Write per-record results as JSONL (matched, match_via, gid_company, ...)"),
     companies_out: Optional[Path] = typer.Option(None, "--companies", help="Write matched company payloads as JSON, keyed by gid_company"),
 ):
-    """Look up companies in Grizz's database — read-only, no scrape, no credits.
+    """Look up companies in Grizz. Read-only and free: doesn't use your monthly API call budget.
 
     The cheap first pass over a large backlog: it reports which companies Grizz
     already knows, so you only spend `enrich` on the ones it doesn't.  Domains
@@ -2698,7 +2698,7 @@ def lookup(
 def write(
     crm: str = typer.Option("salesforce", help="CRM to write to"),
     results: Path = typer.Option(..., "--results", "-r", help="The per-record JSONL that `lookup --out` wrote"),
-    companies: Optional[Path] = typer.Option(None, "--companies", help="The company payloads that `lookup --companies` wrote. Omit to re-fetch them from Grizz (read-only, no credits)."),
+    companies: Optional[Path] = typer.Option(None, "--companies", help="The company payloads that `lookup --companies` wrote. Omit to re-fetch them from Grizz (read-only, free)."),
     config: Path = typer.Option(Path("config.yaml"), "--config", help="Path to your config.yaml"),
     batch_size: int = typer.Option(200, "--batch-size", help="Records per CRM batch write (max 200)"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview without writing to the CRM"),
@@ -2708,7 +2708,7 @@ def write(
     The sink for `lookup`: run `lookup --input backlog.jsonl --out hits.jsonl`,
     then `write --results hits.jsonl` to push what Grizz already knew onto those
     exact records.  Update-only — every row is a record that already exists, so
-    this path cannot create a duplicate, and it spends no credits.
+    this path cannot create a duplicate, and it doesn't use your monthly API call budget.
 
     Each input row needs a `crm_record_id` for its record id to round-trip; rows
     without one are reported and skipped rather than guessed at.

@@ -147,7 +147,7 @@ python run.py enrich --crm hubspot --input companies.csv
 | `--concurrency` | Parallel workers (default and maximum 4; `--allow-high-concurrency` to go higher) |
 | `--batch-size` / `--pause` | Accounts per batch (default 100) and seconds between batches (default 120; `0` for none) |
 
-If the run stops early (a server error, the monthly limit, Ctrl-C), the accounts still to do are in `<input>_rerun.csv`, written as the run goes. Re-run with `--input <input>_rerun.csv`: accounts already submitted are checked on and written to the CRM, not enriched again (an account whose CRM domain changed is enriched again; one whose earlier request expired goes back in the rerun file; one whose last submit got no reply is sent again and may count a second time). A dry run writes `<input>_rerun.dry-run.csv` instead, so it never replaces a real rerun file.
+If the run stops early (a server error, your monthly API call budget used up, Ctrl-C), the accounts still to do are in `<input>_rerun.csv`, written as the run goes. Re-run with `--input <input>_rerun.csv`: accounts already submitted are checked on and written to the CRM, not enriched again (an account whose CRM domain changed is enriched again; one whose earlier request expired goes back in the rerun file; one whose last submit got no reply is sent again and may count a second time). A dry run writes `<input>_rerun.dry-run.csv` instead, so it never replaces a real rerun file.
 
 **Export a Grizz company list to CSV (no CRM needed):**
 
@@ -189,14 +189,14 @@ The command saves a full copy of the resolved companies to `csv_out/` before tou
 **Filtered hand-off from the Grizz MCP.** Build and refine a company list in the
 Grizz MCP (e.g. "biggest 50 in New Jersey"), export the selected `gid_company`
 values to a CSV, and load exactly that set with `--gids`. Grizz resolves the gids
-to full company data (free, no credits), then runs the normal match → update →
+to full company data (free: doesn't use your monthly API call budget), then runs the normal match → update →
 create flow — so discovery/refinement stays in the MCP and the bulk write runs
 here, out of any model context.
 
 **Load an existing CRM backlog — `lookup` then `write`:**
 
 ```bash
-# 1. Which of these does Grizz already know?  Read-only, no credits.
+# 1. Which of these does Grizz already know?  Read-only and free.
 python run.py lookup --input backlog.jsonl --out hits.jsonl --companies payloads.json
 
 # 2. Write those hits back onto the same CRM records, keyed by record id.
@@ -212,7 +212,7 @@ update **exactly** the record you looked up.
 | Flag (`write`) | Description |
 |---|---|
 | `--results` | The per-record JSONL `lookup --out` wrote (required) |
-| `--companies` | The payloads `lookup --companies` wrote. Omit it and they are re-fetched from Grizz — read-only, no credits |
+| `--companies` | The payloads `lookup --companies` wrote. Omit it and they are re-fetched from Grizz (read-only, free) |
 | `--crm` | CRM to write to: `salesforce`, `hubspot`, or `attio` |
 | `--config` | Path to config file (default: `config.yaml`) |
 | `--batch-size` | Records per CRM batch write (default: `200`, max: `200`) |

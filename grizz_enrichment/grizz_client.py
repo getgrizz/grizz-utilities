@@ -24,7 +24,7 @@ MAX_POLLS = 60      # give up after 5 minutes (a fresh enrichment can take ~3)
 #   They are retried with jittered exponential backoff on timeouts, dropped
 #   connections, 429 and gateway errors (502/503/504). The jitter keeps
 #   concurrent workers from retrying in step.
-# * A submit counts against the monthly enrichment quota as soon as the server
+# * A submit counts against the monthly API call budget as soon as the server
 #   receives it, so it is retried ONLY when it provably never counted: the
 #   connection was never made, or the server answered 429/503 (it refused the
 #   request). After a read timeout or a 502/504 the server may already have
@@ -54,14 +54,14 @@ class RunStopped(Exception):
 
 
 class MonthlyLimitReached(requests.HTTPError):
-    """The org's monthly enrichment quota is used up (a 429). Retrying won't help.
+    """The org's monthly API call budget is used up (a 429). Retrying won't help.
     An HTTPError, so callers that catch HTTPError keep working."""
 
 
 class SubmitUnknown(Exception):
     """A submit may or may not have been accepted (read timeout or 502/504).
 
-    Not retried, because a repeat would count against the quota again."""
+    Not retried, because a repeat would count against the budget again."""
 
 
 class ServerError(requests.HTTPError):
@@ -237,7 +237,7 @@ def _request(method: str, url: str, *, timeout: float | None = None, submit: boo
         status = resp.status_code
         if _is_monthly_limit(resp):
             if guard:
-                guard.halt("the monthly enrichment limit is reached")
+                guard.halt("your monthly API call budget is used up")
             raise MonthlyLimitReached(MONTHLY_LIMIT_DETAIL, response=resp)
         if submit and status >= 500 and status != 503:
             # 500/502/504 can come after the server counted the submit.
@@ -358,7 +358,7 @@ def submit_bulk(api_key: str, companies: list[dict]) -> dict:
     Each entry may carry any of the cascade-input keys
     (gid_company, grizz_id, domain, company_name, hq_city, hq_state,
     hq_country, hq_phone).  Server enforces the soft-cap to the org's
-    remaining monthly budget — see the Grizz API docs and the
+    remaining monthly API call budget — see the Grizz API docs and the
     /api/v1/companies/enrich-bulk/ endpoint docs.  Returns the bulk
     response body verbatim:
 
@@ -384,7 +384,7 @@ def submit_bulk(api_key: str, companies: list[dict]) -> dict:
 
 
 def get_budget(api_key: str) -> dict:
-    """Snapshot the org's monthly enrichment-call budget.
+    """Snapshot the org's monthly API call budget.
 
         {
           "monthly_limit": int | null,   # null = unlimited
@@ -405,8 +405,8 @@ def lookup_batch(api_key: str, lookups: list[dict]) -> list[dict]:
 
     Takes up to 5000 input dicts (each with any cascade-input fields —
     gid_company, grizz_id, domain, company_name, hq_*) and returns Grizz's
-    structured view per input.  No EnrichmentRequest rows are created and
-    no credits are charged.
+    structured view per input.  Free: doesn't use the monthly API call
+    budget.
 
     Used by `run.py lookup` / `_resolve_gids`.
 

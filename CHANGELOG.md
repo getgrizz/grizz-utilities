@@ -50,7 +50,7 @@ This project uses [Semantic Versioning](https://semver.org/).
   submit gets no reply, the run stops and the account goes in the rerun file,
   marked as not confirmed (re-running it may count it again). Status checks still retry through brief network trouble. A gateway
   error pauses every worker for a moment and allows one retry; any other server
-  error stops the run at once, as do reaching the monthly enrichment limit and a
+  error stops the run at once, as do using up the monthly API call budget and a
   request that hasn't finished within 5 minutes.
 - **`enrich` paces bulk runs.** Accounts go in batches of `--batch-size` (100) with
   a `--pause` (120 s) between them, submits are spaced across workers, and
@@ -109,7 +109,7 @@ This project uses [Semantic Versioning](https://semver.org/).
   you add the line. Also added to the audience CSV.
 - **`run.py lookup` — read-only DB lookup over a company list.** The cheap first
   pass over a large CRM backlog: it reports which companies Grizz already knows
-  without creating `EnrichmentRequest` rows or charging credits, so `enrich` is
+  without using your monthly API call budget, so `enrich` is
   only spent on the genuine misses. Reads `.jsonl`, a CSV with a
   `domain`/`gid_company` column, or a plain one-per-line domain list; writes
   per-record results (`--out`) and matched company payloads (`--companies`).
@@ -122,10 +122,10 @@ This project uses [Semantic Versioning](https://semver.org/).
   records they came from, keyed by the `crm_record_id` each input row carried.
   `lookup` had no consumer: it printed a table and dropped two files that no
   command in the package could read, so the free matches it found could only be
-  pushed by re-matching them fuzzily (`audience --gids`) or re-scraping them at a
-  credit each (`enrich`). `write` is update-only — every row is a record that
+  pushed by re-matching them fuzzily (`audience --gids`) or re-enriching them,
+  one call from your monthly API call budget each (`enrich`). `write` is update-only — every row is a record that
   already exists, so it cannot create a duplicate — writes only `grizz_*` fields,
-  and spends no credits. `--companies` is optional; without it the payloads are
+  and doesn't use your monthly API call budget. `--companies` is optional; without it the payloads are
   re-fetched from the same read-only endpoint `lookup` used. Matched rows with no
   `crm_record_id`, and rows with no company payload, are reported and skipped.
 
@@ -352,7 +352,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Added
 - `audience --gids <file>` — push an explicit list of `gid_company` values (one
   per line, or a CSV with a `gid_company` column) instead of a whole audience.
-  Resolves the gids to full company data via the read-only, no-credit
+  Resolves the gids to full company data via the free, read-only
   lookup-batch endpoint, then runs the same match → update → create flow. Works
   for every CRM. Intended for handing a filtered selection off from the Grizz MCP
   (discover/refine in the MCP, load the bulk write here, out of model context).
@@ -404,10 +404,10 @@ server-side orchestrated — the MCP holds no CRM read/write logic.
 ### Added
 - `grizz_client.lookup_batch(api_key, lookups)` — read-only batch
   cascade lookup against `POST /api/v1/companies/lookup-batch/`.  Up to
-  5000 inputs per call, no credits charged, returns Grizz's structured
+  5000 inputs per call, free (doesn't use your monthly API call budget), returns Grizz's structured
   view per record.  Used by upcoming MCP `get_crm_companies` and
   `update_crm_companies` tools to compose per-account status without
-  burning credits.
+  using your monthly API call budget.
 
 ### Changed
 - **BREAKING — endpoint renames (no redirects).**  All `/api/v1/*` paths
@@ -436,7 +436,7 @@ server-side orchestrated — the MCP holds no CRM read/write logic.
   positionally.
 - `grizz_client.submit_bulk()` and `grizz_client.enrich_bulk()` —
   submit up to 200 companies in one round-trip via
-  `POST /api/v1/enrichment/bulk/`.  Soft-caps to org monthly budget.
+  `POST /api/v1/enrichment/bulk/`.  Soft-caps to the org monthly API call budget.
 - `grizz_client.get_budget()` — wraps `GET /api/v1/enrichment/budget/`.
 - Each entry in `enrich_bulk()`'s `matched` / `no_match` / `low_conf` /
   `failed` lists now carries the original `input` dict so callers can
