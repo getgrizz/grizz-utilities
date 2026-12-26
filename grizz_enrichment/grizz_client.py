@@ -87,12 +87,21 @@ class PollTimeout(InFlight, TimeoutError):
     """The request hadn't finished within the poll window."""
 
 
-class EnrichFailed(RuntimeError):
-    """The server finished the request with status FAILED. Re-running won't help."""
+FAILED_COPY = ("Our data on this company is thin and omitted from the platform. If the domain sent "
+               "isn't the company's current website, enrich again with the current one to re-compile its data.")
 
-    def __init__(self, msg: str, request_id: str):
+
+class EnrichFailed(RuntimeError):
+    """The server finished the request with status FAILED.
+
+    `retry_same_input`: we didn't finish it, so the same domain is worth sending again.
+    Otherwise re-running with the same domain won't help.
+    """
+
+    def __init__(self, msg: str, request_id: str, retry_same_input: bool = False):
         super().__init__(msg)
         self.request_id = request_id
+        self.retry_same_input = retry_same_input
 
 
 class RunGuard:
@@ -375,7 +384,15 @@ def submit_bulk(api_key: str, companies: list[dict]) -> dict:
     """
     payload = {"companies": [_cascade_payload(c) for c in companies]}
     url = f"{BASE_URL}/api/v1/companies/enrich-bulk/"
-    resp = requests.post(url, json=payload, headers=_headers(api_key), timeout=60)
+    unknown = "no clear reply to the batch: it may already have counted, so check your budget before re-sending"
+    try:
+        resp = requests.post(url, json=payload, headers=_headers(api_key), timeout=60)
+    except requests.ConnectTimeout:
+        raise                          # never sent
+    except (requests.Timeout, requests.ConnectionError) as e:
+        raise SubmitUnknown(unknown) from e
+    if resp.status_code >= 500:
+        raise SubmitUnknown(unknown)
     # 207 (multi-status) and 429 (budget-capped) are both valid responses
     # carrying full body content — don't raise on them.
     if resp.status_code not in (200, 201, 207, 429):
@@ -716,8 +733,9 @@ def enrich_detailed(api_key: str, domain: str | None = None, on_status=None, *,
                 on_status(status)
 
         if status == "FAILED":
-            raise EnrichFailed("Our data on this company is thin and omitted from the platform. If the domain sent isn't the company's current website, enrich again with the current one to re-compile its data.",
-                               request_id)
+            results = fetch_results(api_key, request_id, guard=guard) or {}
+            raise EnrichFailed(results.get("detail") or FAILED_COPY, request_id,
+                               bool(results.get("retry_same_input")))
         if status != "COMPLETE":
             raise PollTimeout(f"not finished after {polls * POLL_INTERVAL}s "
                               f"(last status: {status})", request_id)
@@ -821,7 +839,10 @@ def enrich_bulk(api_key: str, companies: list[dict]) -> dict:
           "no_match":    [{"input": {...}, "request_id": "..."}],
           "outside_plan":[{"input": {...}, "request_id": "..."}],   # not included in your current plan
           "low_conf":    [{"input": {...}, "request_id": "..."}],
-          "failed":      [{"input": {...}, "request_id": "...", "error": "..."}],
+          "failed":      [{"input": {...}, "request_id": "...", "error": "...",
+                           "retry_same_input": bool}],   # True: send the same domain again
+          "pending":     [{"input": {...}, "request_id": "..."}],   # already counted; still running, or its
+                                                                    # result couldn't be read (then with "error")
           "rejected":    [...],                 # passed through from bulk endpoint
           "budget":      {budget snapshot from bulk endpoint},
         }
@@ -837,12 +858,14 @@ def enrich_bulk(api_key: str, companies: list[dict]) -> dict:
     outside_plan: list[dict] = []
     low_conf: list[dict] = []
     failed: list[dict]   = []
+    pending: list[dict]  = []
 
     pairs, unpaired = _pair_by_echo(companies, initial_requests)
     for req in unpaired:  # never guessed onto an input by position
         failed.append({"input": {}, "request_id": req.get("id"),
-                       "error": "result could not be paired with an input"})
-    for raw_input, req in pairs:
+                       "error": "result could not be paired with an input", "retry_same_input": False})
+
+    def file_result(raw_input: dict, req: dict) -> None:
         request_id = req.get("id")
         st = req.get("status")
         polls = 0
@@ -853,34 +876,44 @@ def enrich_bulk(api_key: str, companies: list[dict]) -> dict:
             st = req.get("status")
 
         if st == "FAILED":
+            results = fetch_results(api_key, request_id) or {}
             failed.append({"input": raw_input, "request_id": request_id,
-                           "error": "Our data on this company is thin and omitted from the platform. If the domain sent isn't the company's current website, enrich again with the current one to re-compile its data."})
-            continue
+                           "error": results.get("detail") or FAILED_COPY,
+                           "retry_same_input": bool(results.get("retry_same_input"))})
+            return
         if st != "COMPLETE":
-            failed.append({"input": raw_input, "request_id": request_id,
-                           "error": f"timeout after {polls} polls"})
-            continue
+            pending.append({"input": raw_input, "request_id": request_id})
+            return
 
         if is_outside_plan(req):
             outside_plan.append({"input": raw_input, "request_id": request_id})
-            continue
+            return
         if req.get("result_type") == "NOT_FOUND":
             no_match.append({"input": raw_input, "request_id": request_id})
-            continue
+            return
         if req.get("result_type") == "LOW_CONF":
             low_conf.append({"input": raw_input, "request_id": request_id})
-            continue
+            return
 
         results = fetch_results(api_key, request_id)
         if is_outside_plan(results):
             outside_plan.append({"input": raw_input, "request_id": request_id})
-            continue
+            return
         company = results.get("company")
         if not company:
             no_match.append({"input": raw_input, "request_id": request_id})
-            continue
+            return
         matched.append({"input": raw_input, "company": company,
                         "request_id": request_id})
+
+    # Every request here already counted: when a read fails, hand back its id and the unread ones.
+    for i, (raw_input, req) in enumerate(pairs):
+        try:
+            file_result(raw_input, req)
+        except Exception as e:
+            why = f"result couldn't be read ({type(e).__name__}); check on it by request_id"
+            pending.extend({"input": raw, "request_id": r.get("id"), "error": why} for raw, r in pairs[i:])
+            break
 
     return {
         "matched":  matched,
@@ -888,6 +921,7 @@ def enrich_bulk(api_key: str, companies: list[dict]) -> dict:
         "outside_plan": outside_plan,
         "low_conf": low_conf,
         "failed":   failed,
+        "pending":  pending,
         "rejected": body.get("rejected") or [],
         "budget": {
             "budget_remaining_at_start": body.get("budget_remaining_at_start"),

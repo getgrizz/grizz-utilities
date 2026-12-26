@@ -10,6 +10,15 @@ This project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Enrichments we didn't finish are kept for the re-run.** When the API reports
+  `retry_same_input`, `run.py enrich` puts the account in the rerun file and says to send the
+  same domain again, instead of suggesting the domain is out of date. Accounts still running at
+  the end of a run read "submitted, result not collected yet"; re-running checks on them for free.
+  A run stops after 5 in a row that we didn't finish, so it doesn't keep using calls.
+- **`enrich_bulk()` returns a `pending` list.** Requests still running, or whose result couldn't be
+  read, moved there from `failed` (or from an exception), with their `request_id`. Each `failed`
+  entry carries `retry_same_input` and the API's own message. `submit_bulk()` raises `SubmitUnknown`
+  when it gets no clear reply, because the batch may already have counted.
 - **Salesforce tags: top tags in the Text field, the full list in a new Long Text field.**
   `Grizz_Company_Tags__c` (Text 255) now gets the company's top tags, ending
   ", +N more" when some are left out (`company_tags_short`). The new

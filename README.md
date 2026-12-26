@@ -147,7 +147,7 @@ python run.py enrich --crm hubspot --input companies.csv
 | `--concurrency` | Parallel workers (default and maximum 4; `--allow-high-concurrency` to go higher) |
 | `--batch-size` / `--pause` | Accounts per batch (default 100) and seconds between batches (default 120; `0` for none) |
 
-If the run stops early (a server error, your monthly API call budget used up, Ctrl-C), the accounts still to do are in `<input>_rerun.csv`, written as the run goes. Re-run with `--input <input>_rerun.csv`: accounts already submitted are checked on and written to the CRM, not enriched again (an account whose CRM domain changed is enriched again; one whose earlier request expired goes back in the rerun file; one whose last submit got no reply is sent again and may count a second time). A dry run writes `<input>_rerun.dry-run.csv` instead, so it never replaces a real rerun file.
+If the run stops early (a server error, your monthly API call budget used up, Ctrl-C), the accounts still to do are in `<input>_rerun.csv`, written as the run goes. Re-run with `--input <input>_rerun.csv`: accounts already submitted are checked on and written to the CRM, not enriched again (an account whose enrichment failed on our side is enriched again and uses a new call, and so is one whose CRM domain changed; one still running is only checked on, for free; one whose earlier request expired goes back in the rerun file; one whose last submit got no reply is sent again and may count a second time). A dry run writes `<input>_rerun.dry-run.csv` instead, so it never replaces a real rerun file.
 
 **Export a Grizz company list to CSV (no CRM needed):**
 

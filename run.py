@@ -106,10 +106,11 @@ RERUN_COLUMNS = ["Id", "stage", "request_id", "domain", "submitted_at", "reason"
 _STAGE_TEXT = {
     "not_started": "not yet enriched",
     "submit_unknown": "not confirmed (the last attempt got no reply; re-running may count it again)",
-    "polling": "enriched, not yet written",
+    "polling": "submitted, result not collected yet (re-running checks on it for free)",
     "write_failed": "enriched, not yet written",
 }
 MAX_ENRICH_CONCURRENCY = 4
+MAX_UNFINISHED = 5   # stop spending calls after this many in a row that Grizz didn't finish
 
 
 def _read_enrich_rows(input_file: Path) -> list[dict]:
@@ -261,6 +262,7 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
         return (row["Id"], "not_run", guard.stop_reason or "stopped", _redo(row, reason="stopped"))
 
     inflight: dict[str, tuple[str, str, str]] = {}   # Id -> (request_id, domain, submitted_at)
+    unfinished: list[str] = []     # accounts in a row that Grizz didn't finish
     submitting: set[str] = set()   # Ids whose submit is on the wire (outcome not yet known)
 
     def _process(row: dict) -> tuple:
@@ -292,6 +294,12 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
                 grizz_api_key, domain, guard=guard, request_id=request_id,
                 on_submitted=lambda rid: inflight.__setitem__(aid, (rid, domain, submitted_at)))
         except grizz_client.EnrichFailed as e:
+            if e.retry_same_input:
+                unfinished.append(aid)
+                if len(unfinished) >= MAX_UNFINISHED:
+                    guard.halt(f"{MAX_UNFINISHED} accounts in a row weren't finished on our side; try again later")
+                return (aid, "not_finished", str(e), _redo(row, "not_started", "not_finished"))
+            unfinished.clear()
             return (aid, "failed", str(e), None)
         except grizz_client.InFlight as e:
             cause = getattr(e, "cause", None)
@@ -299,8 +307,8 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
                 return (aid, "error", "earlier request expired",
                         _redo(row, "not_started", "expired"))
             if isinstance(e, grizz_client.PollTimeout):
-                # Prod's slowest enrichment is well under the poll window: a
-                # timeout means the queue is stuck. Stop before counting more.
+                # Requests are queueing: stop before counting more. This one keeps
+                # running and is picked up from the rerun file.
                 guard.halt("a request didn't finish within 5 minutes")
             return (aid, "not_finished", str(e),
                     _redo(row, "polling", "polling", request_id=e.request_id,
@@ -327,6 +335,7 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
             guard.halt("an unexpected error from the Grizz API")
             return (aid, "error", str(e), _redo(row, "submit_unknown", "unexpected", domain=domain))
 
+        unfinished.clear()
         rid = res["request_id"]
         if res["outside_plan"]:
             # Not included in this account's current plan: nothing to write, don't re-enrich it.
@@ -503,8 +512,8 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
         breakdown = "; ".join(f"{n} {t}" for t, n in parts.items())
         console.print(f"{rerun.count} account(s) still to do ({breakdown}) are in "
                       f"[bold]{rerun.path}[/bold]. Re-run later with "
-                      f"`--input {rerun.path}`: accounts already enriched are only "
-                      f"written, not enriched again.")
+                      f"`--input {rerun.path}`: accounts with a result still to collect or write "
+                      f"aren't enriched again; the others use a call each.")
 
     success_count = sum(1 for _, o, _ in summary if o in ("success", "dry_run"))
     console.print(
@@ -513,10 +522,10 @@ def run_enrich(crm: str, input_file: Path, config_path: Path, dry_run: bool,
     )
     failed = sum(1 for _, o, _ in summary if o == "failed")
     if failed:
-        console.print(f"[yellow]{failed} account(s) weren't updated: our data on them is thin[/yellow] "
-                      f"(not in the rerun file). If an account's CRM domain isn't the company's current "
-                      f"website, update it and re-run a CSV of just those account IDs to re-compile it "
-                      f"(each re-run account is a new enrichment call).")
+        console.print(f"[yellow]{failed} account(s) weren't updated[/yellow] (not in the rerun file). "
+                      f"The Detail column says what to do for each. If it asks for the company's current website, "
+                      f"update the domain in your CRM first, then re-run a CSV of just those account IDs "
+                      f"(each is a new enrichment call).")
     outside = sum(1 for _, o, _ in summary if o == "outside_plan")
     if outside:
         console.print(f"[magenta]{outside} account(s) aren't included in your current plan[/magenta] "
